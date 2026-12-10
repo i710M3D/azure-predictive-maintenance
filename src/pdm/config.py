@@ -60,4 +60,15 @@ RANDOM_SEED = 42
 MLFLOW_EXPERIMENT = "pdm-failure-24h"
 REGISTERED_MODEL = "pdm-lightgbm"
 MODEL_ALIAS = "production"
-DEFAULT_TRACKING_URI = f"sqlite:///{(ROOT_DIR / 'mlflow.db').as_posix()}"
+# Runs are logged to an MLflow server that proxies artifacts (see `make mlflow`
+# and docker-compose.yml), so the same registry works on the host and in Docker.
+# Override with the MLFLOW_TRACKING_URI environment variable.
+DEFAULT_TRACKING_URI = "http://127.0.0.1:5000"
+MLFLOW_DIR = ROOT_DIR / "mlruns"          # sqlite backend store
+MLFLOW_ARTIFACTS_DIR = ROOT_DIR / "mlartifacts"
+
+
+def tracking_uri() -> str:
+    import os
+
+    return os.environ.get("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI)

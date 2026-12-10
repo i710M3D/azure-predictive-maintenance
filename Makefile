@@ -23,3 +23,19 @@ test:
 labels:
 	$(PYTHON) -m pdm.labels
 	$(PYTHON) -m pdm.split
+
+.PHONY: mlflow train
+
+# Local MLflow server with the same store layout as the docker-compose service.
+mlflow:
+	$(PYTHON) -m mlflow server --host 127.0.0.1 --port 5000 \
+		--backend-store-uri sqlite:///mlruns/mlflow.db \
+		--artifacts-destination ./mlartifacts
+
+train:
+	$(PYTHON) -m pdm.train
+
+.PHONY: ablation
+
+ablation:
+	$(PYTHON) scripts/ablation.py

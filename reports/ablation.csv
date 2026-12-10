@@ -1,0 +1,5 @@
+features,n_features,val_macro_f1,val_macro_f1_components,val_failure_recall
+all features,30,0.997,0.996,1.0
+without error counts,25,0.923,0.904,1.0
+telemetry + machine,21,0.502,0.384,0.947
+error counts + machine,10,0.695,0.622,1.0
