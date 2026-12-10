@@ -17,3 +17,9 @@ features:
 
 test:
 	$(PYTHON) -m pytest -q
+
+.PHONY: labels
+
+labels:
+	$(PYTHON) -m pdm.labels
+	$(PYTHON) -m pdm.split
