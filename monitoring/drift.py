@@ -68,7 +68,9 @@ def simulate_sensor_drift(seed: int = RANDOM_SEED) -> tuple[pd.DataFrame, list[i
 
 
 def run_drift_report(reference: pd.DataFrame, current: pd.DataFrame, name: str) -> dict:
-    report = Report(metrics=[DataDriftPreset(stattest=STATTEST, stattest_threshold=STATTEST_THRESHOLD)])
+    report = Report(metrics=[DataDriftPreset(
+        drift_share=DRIFT_SHARE_THRESHOLD, stattest=STATTEST, stattest_threshold=STATTEST_THRESHOLD,
+    )])
     report.run(
         reference_data=sample(reference),
         current_data=sample(current),
