@@ -52,3 +52,8 @@ docker-up:
 
 drift:
 	$(PYTHON) -m monitoring.drift
+
+.PHONY: dashboard
+
+dashboard:
+	$(PYTHON) -m streamlit run dashboard/app.py
