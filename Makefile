@@ -47,3 +47,8 @@ api:
 
 docker-up:
 	docker compose up --build
+
+.PHONY: drift
+
+drift:
+	$(PYTHON) -m monitoring.drift
