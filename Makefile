@@ -9,3 +9,11 @@ setup:
 
 data:
 	$(PYTHON) scripts/download_data.py
+
+.PHONY: features test
+
+features:
+	$(PYTHON) -m pdm.features
+
+test:
+	$(PYTHON) -m pytest -q
