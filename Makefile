@@ -39,3 +39,11 @@ train:
 
 ablation:
 	$(PYTHON) scripts/ablation.py
+
+.PHONY: api docker-up
+
+api:
+	$(PYTHON) -m uvicorn api.main:app --reload --port 8000
+
+docker-up:
+	docker compose up --build

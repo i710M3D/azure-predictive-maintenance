@@ -1,0 +1,13 @@
+.venv/
+.git/
+data/
+mlruns/
+mlartifacts/
+notebooks/
+reports/
+tests/
+dashboard/
+monitoring/
+**/__pycache__/
+*.egg-info/
+.env

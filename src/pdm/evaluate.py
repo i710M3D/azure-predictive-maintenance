@@ -178,16 +178,6 @@ def plot_shap_per_component(values: np.ndarray, X: pd.DataFrame, top_n: int = 8)
     return fig
 
 
-def top_reasons(values_row: np.ndarray, feature_row: pd.Series, class_idx: int, k: int = 5) -> list[dict]:
-    """Top-k features pushing a single prediction towards ``class_idx``."""
-    contrib = pd.Series(values_row[:, class_idx], index=feature_row.index)
-    top = contrib.abs().sort_values(ascending=False).head(k).index
-    return [
-        {"feature": f, "value": float(feature_row[f]), "shap": float(contrib[f])}
-        for f in top
-    ]
-
-
 def save_figure(fig: plt.Figure, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, bbox_inches="tight")

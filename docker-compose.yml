@@ -1,0 +1,32 @@
+# MLflow tracking server + model registry, and the prediction API.
+#
+#   docker compose up -d mlflow     # start the registry
+#   make train                      # train and register the model (logs to http://localhost:5000)
+#   docker compose up -d api        # serve it on http://localhost:8000
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlruns/mlflow.db
+      --artifacts-destination /mlflow/mlartifacts
+    volumes:
+      - ./mlruns:/mlflow/mlruns
+      - ./mlartifacts:/mlflow/mlartifacts
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
