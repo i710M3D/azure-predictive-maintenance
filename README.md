@@ -212,7 +212,7 @@ and `./mlartifacts`) and `api` (built from the `Dockerfile`, which waits for MLf
 
 The four features that drift in the real test period are the `days_since_*` maintenance clocks. Their
 distribution moves with calendar time, not because the machines behave differently. A production setup would
-monitor them separately, or with a looser threshold. The HTML reports are in `reports/drift/`.
+monitor them separately, or with a looser threshold. Run `make drift` to generate the interactive HTML reports in `reports/drift/`.
 
 ![drift report](reports/figures/drift_report.jpg)
 

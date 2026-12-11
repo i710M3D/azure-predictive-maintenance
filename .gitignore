@@ -21,3 +21,6 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# Evidently drift reports (large, regenerate with `make drift`)
+reports/drift/*.html
