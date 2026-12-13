@@ -98,7 +98,7 @@ MachineId = Annotated[int, Field(description="Machine ID, an integer from 1 to 1
 Timestamp = Annotated[
     str | None,
     Field(description="Optional time to look from, ISO format such as '2015-11-20 06:00', between "
-                      "2015-01-01 05:00 and 2016-01-01 06:00. Leave empty for the latest data."),
+                      "2015-01-02 05:00 and 2016-01-01 06:00. Leave empty for the latest data."),
 ]
 
 
