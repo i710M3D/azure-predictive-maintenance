@@ -262,6 +262,7 @@ Without `make`, run the commands listed in the [`Makefile`](Makefile) directly.
 ```
 ├── api/                  FastAPI app (main.py) and pydantic schemas (schemas.py)
 ├── dashboard/app.py      Streamlit fleet dashboard
+├── mcp_server/           MCP server for AI assistants (server.py, service.py, schemas.py, Dockerfile)
 ├── monitoring/drift.py   Evidently drift reports
 ├── notebooks/01_eda.ipynb
 ├── reports/              figures, metrics.json, class distribution, ablation, drift reports
@@ -276,7 +277,7 @@ Without `make`, run the commands listed in the [`Makefile`](Makefile) directly.
 │   ├── evaluate.py       metrics, plots, SHAP
 │   ├── predict.py        load the model from the registry, predict + explain
 │   └── client.py         API client used by the dashboard
-├── tests/                features, labels/split, API and client tests
+├── tests/                features, labels/split, API, client and MCP server tests
 ├── Dockerfile, docker-compose.yml, requirements*.txt, Makefile
 ```
 
@@ -292,5 +293,170 @@ Without `make`, run the commands listed in the [`Makefile`](Makefile) directly.
   differently from sensor features.
 - **Next steps:** remaining useful life (RUL) regression, per-machine-model calibration, scheduled retraining
   triggered by the drift report, and authentication plus request logging on the API.
+
+## 11. MCP server
+
+The [`mcp_server/`](mcp_server) folder exposes the model to AI assistants (Claude Desktop, Cursor or any
+[Model Context Protocol](https://modelcontextprotocol.io) client). A maintenance planner can then ask
+*"which machines are at risk in the next 24h?"*, *"why is machine 64 flagged?"* or *"show the maintenance
+history of machine 17"*, and the assistant answers by calling tools on the real model and data.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U["Maintenance planner"] --> A["AI assistant<br/>(Claude Desktop, Cursor...)"]
+    A <-->|"MCP over stdio<br/>(JSON-RPC)"| S["mcp_server/server.py<br/>FastMCP: tools, resources,<br/>logging, error handling"]
+    S --> SV["mcp_server/service.py<br/>validation + read-only logic"]
+    SV --> F["pdm.features.build_features<br/>(same code as training and the API)"]
+    SV --> D[("data/raw<br/>5 CSV tables")]
+    SV --> P["pdm.predict.Predictor"]
+    P --> R["MLflow registry<br/>pdm-lightgbm@production"]
+    S --> L[("logs/mcp_tool_calls.log")]
+```
+
+- **`server.py`** declares the tools and resources. Each tool is a thin wrapper with a description written for the
+  LLM, since a model chooses tools from these descriptions. A decorator logs every call (tool, arguments, duration,
+  status) as one JSON line in `logs/mcp_tool_calls.log`. It also turns errors into short messages: bad input gets a
+  clear explanation, and an unexpected error gets a generic message while the stack trace goes to the log only.
+- **`service.py`** holds the logic, with no MCP code, so it can be tested on its own. It reuses the project code:
+  single-machine features go through the same path as the API (`build_request` → `PredictRequest` → `features_for_request`),
+  and the model is loaded with `Predictor.from_registry()`. To rank the fleet, `build_features` runs once for all
+  100 machines. That is about 20× faster than 100 calls, and a test checks it gives identical features.
+- **Read-only:** tools only read the CSV files and the registered model. In Docker, the data and reports are
+  mounted read-only.
+- **"Now"** is the last data time (2016-01-01 06:00), because the dataset is historical. Every tool accepts an
+  optional `timestamp` to look from another moment.
+- **Horizon:** the model was trained to predict failures in the next 24h only. `horizon_hours` is accepted for
+  clarity, but any value other than 24 returns an error instead of a misleading answer.
+
+### Tools and resources
+
+| Tool | What it answers |
+|---|---|
+| `list_machines_at_risk(horizon_hours=24, top_k=10, min_probability=0.5, timestamp=None)` | Machines ranked by P(failure in 24h), with the component most likely to fail and the alert flag |
+| `predict_machine(machine_id, timestamp=None)` | Probability of each class (none, comp1–comp4) for one machine |
+| `explain_prediction(machine_id, timestamp=None)` | Top 5 SHAP factors in plain language, e.g. "average rotation over the last 24h is 365.6 (fleet average 446.6) → raises the risk of a comp2 failure" |
+| `get_machine_history(machine_id, days=30, timestamp=None)` | Errors, failures and maintenance (scheduled or after failure), newest first |
+| `get_telemetry_summary(machine_id, days=7, timestamp=None)` | Mean, std, min, max and last value of each sensor, compared with the fleet mean |
+
+| Resource | Content |
+|---|---|
+| `pdm://model-card` | Registered version, training date, features, test metrics, limitations |
+| `pdm://dataset` | Tables, sizes, date range and synthetic-data disclaimer |
+
+Invalid input returns a clear message, never a stack trace. For example: `Unknown machine_id 500. Valid machine
+IDs are 1 to 100.` or `Timestamp 2014-06-01 00:00:00 is outside the available data. Use a time between
+2015-01-02 05:00:00 and 2016-01-01 06:00:00.`
+
+### Setup
+
+The server needs the data (`make data`) and a registered model, with the MLflow server running
+(`docker compose up -d mlflow`, then `make train` if the registry is empty). It loads the data and the model at
+startup (about 10 s), so tool calls then answer in well under a second.
+
+```bash
+python -m mcp_server.server        # stdio transport; or: make mcp
+```
+
+### Test with MCP Inspector first
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a web UI for calling a server's tools
+by hand before connecting any assistant. It needs Node.js 18 or later.
+
+```bash
+npx @modelcontextprotocol/inspector .venv/Scripts/python.exe -m mcp_server.server   # Mac/Linux: .venv/bin/python
+```
+
+The command prints a URL with a session token. Open it, switch the server toggle to **Connected** and wait about
+10 s while it loads. Then, in the **Tools** tab, pick a tool, fill in the arguments (for example `timestamp` =
+`2015-10-17 00:00` for `list_machines_at_risk`) and click **Execute Tool**. The **Resources** tab shows the model
+card and the dataset description. Each call also appears in `logs/mcp_tool_calls.log`.
+
+Quick checks without the UI (CLI mode):
+
+```bash
+npx @modelcontextprotocol/inspector --cli .venv/Scripts/python.exe -m mcp_server.server --method tools/list
+npx @modelcontextprotocol/inspector --cli .venv/Scripts/python.exe -m mcp_server.server --method tools/call --tool-name predict_machine --tool-arg machine_id=500
+```
+
+![MCP Inspector](reports/figures/mcp_inspector.jpg)
+
+### Connect it to Claude Desktop
+
+Add the server to `claude_desktop_config.json` (Claude Desktop → Settings → Developer → Edit Config), then restart
+Claude Desktop. Use absolute paths. `cwd` must be the project folder.
+
+```json
+{
+  "mcpServers": {
+    "predictive-maintenance": {
+      "command": "D:\\path\\to\\azure-predictive-maintenance\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "mcp_server.server"],
+      "cwd": "D:\\path\\to\\azure-predictive-maintenance"
+    }
+  }
+}
+```
+
+The same server can run in Docker instead. MCP clients start servers with a minimal set of environment variables,
+and on Windows Docker needs `ProgramFiles` to find its Compose plugin, so it is passed explicitly:
+
+```json
+{
+  "mcpServers": {
+    "predictive-maintenance": {
+      "command": "docker",
+      "args": ["compose", "-f", "D:\\path\\to\\azure-predictive-maintenance\\docker-compose.yml",
+               "run", "--rm", "-T", "mcp"],
+      "env": { "ProgramFiles": "C:\\Program Files" }
+    }
+  }
+}
+```
+
+The `mcp` Compose service is in its own profile, so a plain `docker compose up` does not start it. It talks over
+stdin/stdout, so the client starts it with `docker compose run`.
+
+### Example conversation
+
+The tool calls and results below are real outputs of the server, with the time set to 2015-10-17 00:00 (some
+fields shortened). The assistant's wording is illustrative.
+
+> **Planner:** Which machines are at risk in the next 24 hours? Use 17 October 2015, midnight, as the current time.
+>
+> *→ `list_machines_at_risk(timestamp="2015-10-17 00:00")`*
+> *← 100 machines scored, 6 above 0.5: machines 1, 59, 64 (comp2) and 23, 69, 95 (comp4), all with alert = true*
+>
+> **Assistant:** Six machines are flagged for a failure in the next 24h: machines **1, 59 and 64** (component 2)
+> and machines **23, 69 and 95** (component 4). All six are above the alert threshold.
+>
+> **Planner:** Why is machine 64 flagged?
+>
+> *→ `explain_prediction(machine_id=64, timestamp="2015-10-17 00:00")`*
+> *← "Machine 64 is flagged: 100.00% probability of a failure in the next 24h, most likely comp2."*
+> *← 1 error2 and 1 error3 logged in the last 24h; average rotation over the last 24h is 365.6 (fleet average
+> 446.6); 74.8 days since comp2 was last replaced. All of these raise the risk of a comp2 failure.*
+>
+> **Assistant:** The model expects **component 2** to fail. The main reasons: an error2 and an error3 in the last
+> 24 hours, which typically precede comp2 failures in this data, and rotation running about 18% below the fleet
+> average. Component 2 was last replaced 75 days ago.
+>
+> **Planner:** Show the maintenance history of machine 17 for the last 30 days.
+>
+> *→ `get_machine_history(machine_id=17, days=30, timestamp="2015-10-17 00:00")`*
+> *← 4 errors (error2 on 16 Oct and 11 Oct, error1 on 7 Oct, error3 on 21 Sep), no failures, no maintenance;
+> last replacements: comp1 30 Jul, comp2 13 Sep, comp3 15 Jun, comp4 29 Aug*
+>
+> **Assistant:** Machine 17 (model1, 14 years old) had no failures and no maintenance in the last 30 days, but
+> logged 4 errors, the latest an error2 on 16 October. Component 3 has gone the longest without replacement
+> (since 15 June).
+
+### Tests
+
+`tests/test_mcp_server.py` calls every tool through FastMCP, like a client would, on a small hand-made dataset
+with a stand-in model. It needs no CSV files and no MLflow. It covers valid input, unknown machine IDs, invalid or
+out-of-range dates and values, the 24h-history edge case, logging, hidden internal errors, the read-only guarantee,
+and equality of the fleet and single-machine feature paths.
 
 <p align="center">Made by ClosedAI</p>
