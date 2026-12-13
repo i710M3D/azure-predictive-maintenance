@@ -24,3 +24,7 @@ Thumbs.db
 
 # Evidently drift reports (large, regenerate with `make drift`)
 reports/drift/*.html
+
+# Local planning notes
+PLAN.md
+logs/

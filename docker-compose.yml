@@ -30,3 +30,22 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+
+  # MCP server for AI assistants. It talks over stdin/stdout, so the MCP client starts it:
+  #   docker compose run --rm -T mcp
+  # The "mcp" profile keeps it out of a plain `docker compose up`.
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    profiles: ["mcp"]
+    stdin_open: true
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./data:/app/data:ro          # read-only: the server never writes data
+      - ./reports:/app/reports:ro
+      - ./logs:/app/logs             # tool-call log
+    depends_on:
+      mlflow:
+        condition: service_healthy

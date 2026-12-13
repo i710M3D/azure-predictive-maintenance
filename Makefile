@@ -57,3 +57,11 @@ drift:
 
 dashboard:
 	$(PYTHON) -m streamlit run dashboard/app.py
+
+.PHONY: mcp mcp-inspector
+
+mcp:
+	$(PYTHON) -m mcp_server.server
+
+mcp-inspector:
+	npx @modelcontextprotocol/inspector $(PYTHON) -m mcp_server.server

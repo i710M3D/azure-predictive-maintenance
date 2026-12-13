@@ -1,0 +1,5 @@
+# Runtime dependencies of the MCP server container.
+-r requirements-api.txt
+mcp==1.9.4
+starlette==0.41.3
+sse-starlette==2.1.3
